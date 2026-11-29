@@ -88,6 +88,15 @@ class CommentDraftsTestCase(ApiDBTestCase):
         self.log_in_cg_artist()
         self.assertEqual(self.get("/data/user/notifications"), [])
 
+    def test_an_artist_cannot_ack_a_draft(self):
+        draft = self.post_draft()
+        self.log_in_cg_artist()
+        self.post(
+            f"/data/tasks/{self.task.id}/comments/{draft['id']}/ack",
+            {},
+            403,
+        )
+
     def test_a_draft_cannot_change_the_task_status(self):
         self.post_draft(task_status_id=self.task_status_wip.id, code=400)
 
