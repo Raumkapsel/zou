@@ -208,6 +208,58 @@ class CommentDraftsTestCase(ApiDBTestCase):
         )
         self.assertEqual(len(mentions), 1)
 
+    def test_editing_a_draft_mention_notifies_only_at_publication(self):
+        draft = self.post_draft()
+
+        self.put(
+            f"/data/comments/{draft['id']}",
+            {"text": "still hidden for @John Did3"},
+        )
+
+        self.assertEqual(
+            Notification.get_all_by(comment_id=draft["id"], type="mention"),
+            [],
+        )
+
+        self.put(f"/data/comments/{draft['id']}", {"is_draft": False})
+        mentions = Notification.get_all_by(
+            comment_id=draft["id"],
+            person_id=str(self.artist.id),
+            type="mention",
+        )
+        self.assertEqual(len(mentions), 1)
+
+    def test_the_hashtags_of_a_draft_repost_at_publication(self):
+        sibling = self._make_sibling_task(self.task_type_modeling.id)
+        draft = self.post_draft("hidden note #modeling")
+
+        self.assertEqual(comments_service.get_comments(str(sibling.id)), [])
+
+        self.put(f"/data/comments/{draft['id']}", {"is_draft": False})
+        copies = comments_service.get_comments(str(sibling.id))
+        self.assertEqual(len(copies), 1)
+        self.assertFalse(copies[0]["is_draft"])
+        self.assertIn("hidden note #modeling", copies[0]["text"])
+
+    def test_moving_a_draft_leaves_the_target_task_activity_unchanged(self):
+        sibling = self._make_sibling_task()
+        visible = self.post(
+            f"/actions/tasks/{sibling.id}/comment",
+            {
+                "task_status_id": str(self.task_status_wip.id),
+                "comment": "the visible note",
+            },
+        )
+        draft = self.post_draft()
+
+        comments_service.move_comment_to_task(draft["id"], str(sibling.id))
+
+        target = tasks_service.get_task(str(sibling.id))
+        self.assertEqual(target["last_comment_date"], visible["created_at"])
+        self.assertEqual(
+            str(target["task_status_id"]), str(self.task_status_wip.id)
+        )
+
     def test_a_supervisor_cannot_publish(self):
         draft = self.post_draft()
         supervisor = Person.get(self.user_supervisor["id"])
@@ -260,13 +312,15 @@ class CommentDraftsTestCase(ApiDBTestCase):
         comments_service.move_comment_to_task(draft["id"], str(sibling.id))
         self.assertEqual(Notification.get_all_by(comment_id=draft["id"]), [])
 
-    def _make_sibling_task(self):
+    def _make_sibling_task(self, task_type_id=None):
         from zou.app.models.task import Task
 
+        if task_type_id is None:
+            task_type_id = self.task_type.id
         return Task.create(
             name="Sibling task",
             project_id=self.project.id,
-            task_type_id=self.task_type.id,
+            task_type_id=task_type_id,
             task_status_id=self.task_status.id,
             entity_id=self.asset.id,
         )

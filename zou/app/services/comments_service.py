@@ -142,7 +142,7 @@ def create_comment(
         is_draft=is_draft,
     )
 
-    if with_hashtags:
+    if with_hashtags and not is_draft:
         _handle_hashtags(author, task_type, task, text, posted_comments)
 
     # Read the value from the row: get_task is memoized, and a sync import
@@ -213,6 +213,21 @@ def _handle_hashtags(person, task_type, task, text, posted_comments=None):
                     with_hashtags=False,
                 )
     return hashtags
+
+
+def repost_comment_to_hashtag_tasks(comment):
+    """
+    Post the sibling copies that the hashtags of a published comment ask for.
+
+    A draft expands no hashtags: its release is its post moment, so the copies
+    appear when it is published rather than while its text is still hidden.
+    """
+    if comment.get("is_draft", False):
+        return []
+    task = tasks_service.get_task(comment["object_id"], relations=True)
+    task_type = task_types_service.get_task_type(task["task_type_id"])
+    author = persons_service.get_person(comment["person_id"])
+    return _handle_hashtags(author, task_type, task, comment["text"])
 
 
 def _check_retake_capping(task_status, task, created_at=None):

@@ -192,7 +192,11 @@ class CommentResource(BaseModelResource):
             )
 
         comments_service.clear_comment_cache(comment["id"])
-        if self.text_changed and not self.publishing:
+        if (
+            self.text_changed
+            and not self.publishing
+            and not comment.get("is_draft", False)
+        ):
             notifications_service.reset_notifications_for_mentions(
                 comment,
                 persons_service.get_current_user()["id"],
@@ -203,6 +207,7 @@ class CommentResource(BaseModelResource):
             # publishing runs the notifications and the news a comment of
             # the task gets on creation.
             task = tasks_service.get_task(task_id, relations=True)
+            comments_service.repost_comment_to_hashtag_tasks(comment)
             comments_service.notify_comment_posted(task, comment, False)
             # The draft was no activity of the task: it becomes the last
             # comment now, unless a newer one already does.
