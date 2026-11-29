@@ -1,10 +1,12 @@
 from tests.base import ApiDBTestCase
+from zou.app.models.comment import Comment
 from zou.app.models.news import News
 from zou.app.models.notification import Notification
 from zou.app.models.person import Person
 from zou.app.services import (
     comments_service,
     projects_service,
+    subscriptions_service,
     tasks_service,
 )
 
@@ -67,8 +69,52 @@ class CommentDraftsTestCase(ApiDBTestCase):
             len(Notification.get_all_by(comment_id=comment["id"])) > 0
         )
 
+    def test_a_reply_to_a_draft_notifies_no_assignee_or_subscriber(self):
+        projects_service.add_team_member(
+            str(self.project.id), self.user_supervisor["id"]
+        )
+        subscriptions_service.subscribe_to_task(
+            self.user_supervisor["id"], str(self.task.id)
+        )
+        draft = self.post_draft()
+
+        self.post(
+            f"/data/tasks/{self.task.id}/comments/{draft['id']}/reply",
+            {"text": "hidden answer"},
+            200,
+        )
+
+        self.assertEqual(Notification.get_all_by(comment_id=draft["id"]), [])
+        self.log_in_cg_artist()
+        self.assertEqual(self.get("/data/user/notifications"), [])
+
     def test_a_draft_cannot_change_the_task_status(self):
         self.post_draft(task_status_id=self.task_status_wip.id, code=400)
+
+    def test_a_draft_update_cannot_change_the_task_status(self):
+        draft = self.post_draft()
+
+        self.put(
+            f"/data/comments/{draft['id']}",
+            {"task_status_id": str(self.task_status_wip.id)},
+            400,
+        )
+
+        task = tasks_service.get_task_raw(str(self.task.id))
+        self.assertEqual(str(task.task_status_id), str(self.task_status.id))
+
+    def test_a_published_comment_cannot_go_back_to_draft(self):
+        comment = self.post(
+            f"/actions/tasks/{self.task.id}/comment",
+            {
+                "task_status_id": str(self.task_status.id),
+                "comment": "published note",
+            },
+        )
+
+        self.put(f"/data/comments/{comment['id']}", {"is_draft": True}, 400)
+
+        self.assertFalse(Comment.get(comment["id"]).is_draft)
 
     def test_a_non_manager_posts_no_draft(self):
         self.log_in_cg_artist()
@@ -143,6 +189,24 @@ class CommentDraftsTestCase(ApiDBTestCase):
             len(Notification.get_all_by(comment_id=draft["id"])) > 0
         )
         self.assertTrue(len(News.get_all_by(comment_id=draft["id"])) > 0)
+
+    def test_publishing_with_a_new_mention_notifies_it_once(self):
+        draft = self.post_draft()
+
+        self.put(
+            f"/data/comments/{draft['id']}",
+            {
+                "is_draft": False,
+                "text": "published with @John Did3",
+            },
+        )
+
+        mentions = Notification.get_all_by(
+            comment_id=draft["id"],
+            person_id=str(self.artist.id),
+            type="mention",
+        )
+        self.assertEqual(len(mentions), 1)
 
     def test_a_supervisor_cannot_publish(self):
         draft = self.post_draft()
