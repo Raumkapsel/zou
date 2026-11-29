@@ -51,9 +51,7 @@ class CommentDraftsTestCase(ApiDBTestCase):
     def test_a_draft_posts_without_a_notification_or_a_news(self):
         comment = self.post_draft()
         self.assertTrue(comment["is_draft"])
-        self.assertEqual(
-            Notification.get_all_by(comment_id=comment["id"]), []
-        )
+        self.assertEqual(Notification.get_all_by(comment_id=comment["id"]), [])
         self.assertEqual(News.get_all_by(comment_id=comment["id"]), [])
 
     def test_a_normal_comment_notifies_as_before(self):
@@ -139,9 +137,7 @@ class CommentDraftsTestCase(ApiDBTestCase):
     def test_publishing_notifies_and_adds_the_news(self):
         draft = self.post_draft()
         self.assertEqual(Notification.get_all_by(comment_id=draft["id"]), [])
-        result = self.put(
-            f"/data/comments/{draft['id']}", {"is_draft": False}
-        )
+        result = self.put(f"/data/comments/{draft['id']}", {"is_draft": False})
         self.assertFalse(result["is_draft"])
         self.assertTrue(
             len(Notification.get_all_by(comment_id=draft["id"])) > 0
@@ -198,9 +194,7 @@ class CommentDraftsTestCase(ApiDBTestCase):
         sibling = self._make_sibling_task()
         draft = self.post_draft()
         comments_service.move_comment_to_task(draft["id"], str(sibling.id))
-        self.assertEqual(
-            Notification.get_all_by(comment_id=draft["id"]), []
-        )
+        self.assertEqual(Notification.get_all_by(comment_id=draft["id"]), [])
 
     def _make_sibling_task(self):
         from zou.app.models.task import Task

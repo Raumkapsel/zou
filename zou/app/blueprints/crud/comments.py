@@ -133,6 +133,20 @@ class CommentResource(BaseModelResource):
             instance_dict.get("is_draft", False)
             and data.get("is_draft", None) is False
         )
+        if data.get("is_draft", False) and not instance_dict.get(
+            "is_draft", False
+        ):
+            raise WrongParameterException(
+                "A comment cannot go back to draft once published."
+            )
+        if (
+            instance_dict.get("is_draft", False)
+            and data.get("task_status_id", None) is not None
+            and data["task_status_id"] != instance_dict["task_status_id"]
+        ):
+            raise WrongParameterException(
+                "A draft comment cannot change the task status."
+            )
         new_task_status_id = data.get("task_status_id", None)
         if new_task_status_id is not None and instance_dict[
             "task_status_id"
@@ -177,7 +191,7 @@ class CommentResource(BaseModelResource):
             )
 
         comments_service.clear_comment_cache(comment["id"])
-        if self.text_changed:
+        if self.text_changed and not self.publishing:
             notifications_service.reset_notifications_for_mentions(
                 comment,
                 persons_service.get_current_user()["id"],
@@ -189,6 +203,15 @@ class CommentResource(BaseModelResource):
             # the task gets on creation.
             task = tasks_service.get_task(task_id, relations=True)
             comments_service.notify_comment_posted(task, comment, False)
+            # The draft was no activity of the task: it becomes the last
+            # comment now, unless a newer one already does.
+            if (
+                task["last_comment_date"] is None
+                or task["last_comment_date"] <= comment["created_at"]
+            ):
+                tasks_service.update_task(
+                    task["id"], {"last_comment_date": comment["created_at"]}
+                )
         return comment
 
     def emit_update_event(self, instance_dict):

@@ -46,6 +46,9 @@ class DownloadAttachmentResource(MethodView):
                 attachment_file["comment_id"]
             )
             permissions_service.check_task_access(comment["object_id"])
+            permissions_service.check_comment_access(
+                comment["id"], comment=comment
+            )
         elif attachment_file["chat_message_id"] is not None:
             message = chats_service.get_chat_message(
                 attachment_file["chat_message_id"]
@@ -92,8 +95,11 @@ class AckCommentResource(MethodView):
         """
         Acknowledge comment
         """
-        comments_service.get_task_comment(task_id, comment_id)
+        comment = comments_service.get_task_comment(task_id, comment_id)
         permissions_service.check_task_access(task_id)
+        permissions_service.check_comment_access(
+            comment["id"], comment=comment
+        )
         return comments_service.acknowledge_comment(comment_id)
 
 
@@ -355,6 +361,9 @@ class ReplyCommentResource(MethodView, ArgsMixin):
         comment = comments_service.get_comment(comment_id)
         if comment["object_id"] != task_id:
             raise permissions.PermissionDenied()
+        permissions_service.check_comment_access(
+            comment["id"], comment=comment
+        )
         # The author answers their own thread, as long as they are still on
         # the project.
         permissions_service.check_task_access(task_id)

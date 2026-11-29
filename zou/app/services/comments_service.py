@@ -150,8 +150,14 @@ def create_comment(
     previous_task_status_id = str(
         tasks_service.get_task_raw(task_id).task_status_id
     )
-    task, status_changed = _manage_status_change(task_status, task, comment)
-    if not is_draft:
+    if is_draft:
+        # A hidden comment is no activity of the task yet: the date of the
+        # last comment moves when the comment is published.
+        status_changed = False
+    else:
+        task, status_changed = _manage_status_change(
+            task_status, task, comment
+        )
         notify_comment_posted(task, comment, status_changed)
     comment["task_status"] = task_status
     comment["person"] = author

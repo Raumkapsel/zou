@@ -185,6 +185,9 @@ def create_notifications_for_task_and_reply(task, comment, reply):
     emit notification:new for each notification and return the ids of the
     recipients that are not mentions.
     """
+    if comment.get("is_draft", False):
+        # A draft notifies nobody, and the replies under it are part of it.
+        return []
     recipient_ids = get_notification_recipients(task, comment["replies"])
     if reply["person_id"] in recipient_ids:
         recipient_ids.remove(reply["person_id"])
