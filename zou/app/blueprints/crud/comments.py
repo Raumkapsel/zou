@@ -6,8 +6,6 @@ from zou.app.models.comment import Comment
 from zou.app.services import (
     comments_service,
     deletion_service,
-    entities_service,
-    entity_types_service,
     news_service,
     notifications_service,
     permissions_service,
@@ -190,21 +188,7 @@ class CommentResource(BaseModelResource):
             # publishing runs the notifications and the news a comment of
             # the task gets on creation.
             task = tasks_service.get_task(task_id, relations=True)
-            notifications_service.create_notifications_for_task_and_comment(
-                task, comment, change=False
-            )
-            if (
-                entities_service.get_entity(task["entity_id"])[
-                    "entity_type_id"
-                ]
-                != entity_types_service.get_concept_type()["id"]
-            ):
-                news_service.create_news_for_task_and_comment(
-                    task,
-                    comment,
-                    created_at=comment["created_at"],
-                    change=False,
-                )
+            comments_service.notify_comment_posted(task, comment, False)
         return comment
 
     def emit_update_event(self, instance_dict):
