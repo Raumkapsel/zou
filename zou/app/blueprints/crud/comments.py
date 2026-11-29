@@ -6,6 +6,8 @@ from zou.app.models.comment import Comment
 from zou.app.services import (
     comments_service,
     deletion_service,
+    entities_service,
+    entity_types_service,
     news_service,
     notifications_service,
     permissions_service,
@@ -58,6 +60,7 @@ class CommentsResource(BaseModelsResource):
                 "task_id": instance_dict["object_id"],
                 "person_id": instance_dict["person_id"],
                 "for_client": instance_dict["for_client"],
+                "is_draft": instance_dict["is_draft"],
             },
             project_id=instance_dict.get("project_id", None),
         )
@@ -128,6 +131,10 @@ class CommentResource(BaseModelResource):
 
     def pre_update(self, instance_dict, data):
         self.task_status_change = False
+        self.publishing = (
+            instance_dict.get("is_draft", False)
+            and data.get("is_draft", None) is False
+        )
         new_task_status_id = data.get("task_status_id", None)
         if new_task_status_id is not None and instance_dict[
             "task_status_id"
@@ -178,6 +185,26 @@ class CommentResource(BaseModelResource):
                 persons_service.get_current_user()["id"],
                 self.previous_mentions,
             )
+        if self.publishing:
+            # A draft notifies nobody: its release is the post moment, so
+            # publishing runs the notifications and the news a comment of
+            # the task gets on creation.
+            task = tasks_service.get_task(task_id, relations=True)
+            notifications_service.create_notifications_for_task_and_comment(
+                task, comment, change=False
+            )
+            if (
+                entities_service.get_entity(task["entity_id"])[
+                    "entity_type_id"
+                ]
+                != entity_types_service.get_concept_type()["id"]
+            ):
+                news_service.create_news_for_task_and_comment(
+                    task,
+                    comment,
+                    created_at=comment["created_at"],
+                    change=False,
+                )
         return comment
 
     def emit_update_event(self, instance_dict):
@@ -192,6 +219,7 @@ class CommentResource(BaseModelResource):
                 "task_id": instance_dict["object_id"],
                 "person_id": instance_dict["person_id"],
                 "for_client": instance_dict["for_client"],
+                "is_draft": instance_dict["is_draft"],
             },
             project_id=task["project_id"],
         )
@@ -235,8 +263,12 @@ class CommentResource(BaseModelResource):
             change_for_client = "for_client" in data.keys() and data[
                 "for_client"
             ] != instance.get("for_client", False)
-            if change_for_client:
-                # Only managers (handled above) may toggle for_client.
+            change_is_draft = "is_draft" in data.keys() and data[
+                "is_draft"
+            ] != instance.get("is_draft", False)
+            if change_for_client or change_is_draft:
+                # Only managers (handled above) may toggle for_client and
+                # is_draft.
                 raise permissions.PermissionDenied
             is_supervisor = permissions.has_supervisor_permissions()
             is_supervisor_in_department = (

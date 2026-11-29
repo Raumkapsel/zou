@@ -589,6 +589,7 @@ def get_last_comment_map(task_ids):
             ),
         )
         .filter(func.coalesce(ProjectPersonLink.role, Person.role) != "client")
+        .filter(Comment.is_draft.isnot(True))
         .order_by(Comment.object_id, Comment.created_at)
         .all()
     )

@@ -101,6 +101,7 @@ def create_comment(
     links=None,
     with_hashtags=True,
     for_client=False,
+    is_draft=False,
     posted_comments=None,
     _fired_automations=None,
     _automation_depth=0,
@@ -138,6 +139,7 @@ def create_comment(
         created_at=created_at,
         links=links,
         for_client=for_client,
+        is_draft=is_draft,
     )
 
     if with_hashtags:
@@ -149,7 +151,8 @@ def create_comment(
         tasks_service.get_task_raw(task_id).task_status_id
     )
     task, status_changed = _manage_status_change(task_status, task, comment)
-    _manage_subscriptions(task, comment, status_changed)
+    if not is_draft:
+        _manage_subscriptions(task, comment, status_changed)
     comment["task_status"] = task_status
     comment["person"] = author
 
@@ -804,6 +807,7 @@ def new_comment(
     created_at="",
     links=None,
     for_client=False,
+    is_draft=False,
 ):
     """
     Create a new comment for the given object, with its attachments. By
@@ -843,6 +847,7 @@ def new_comment(
         created_at=created_at_date,
         links=links,
         for_client=for_client,
+        is_draft=is_draft,
     )
 
     comment = comment.serialize(relations=True)
@@ -855,6 +860,7 @@ def new_comment(
             "task_status_id": task_status_id,
             "person_id": comment["person_id"],
             "for_client": comment["for_client"],
+            "is_draft": comment["is_draft"],
         },
         project_id=task["project_id"],
     )
@@ -916,22 +922,26 @@ def move_comment_to_task(comment_id, target_task_id):
             "task_status_id": comment_dict["task_status_id"],
             "person_id": comment_dict["person_id"],
             "for_client": comment_dict["for_client"],
+            "is_draft": comment_dict["is_draft"],
         },
         project_id=target_task["project_id"],
     )
 
-    notifications_service.create_notifications_for_task_and_comment(
-        target_task, comment_dict, change=False
-    )
-    if (
-        entities_service.get_entity(target_task["entity_id"])["entity_type_id"]
-        != entity_types_service.get_concept_type()["id"]
-    ):
-        news_service.create_news_for_task_and_comment(
-            target_task,
-            comment_dict,
-            created_at=comment_dict["created_at"],
+    if not comment_dict.get("is_draft", False):
+        notifications_service.create_notifications_for_task_and_comment(
+            target_task, comment_dict, change=False
         )
+        if (
+            entities_service.get_entity(target_task["entity_id"])[
+                "entity_type_id"
+            ]
+            != entity_types_service.get_concept_type()["id"]
+        ):
+            news_service.create_news_for_task_and_comment(
+                target_task,
+                comment_dict,
+                created_at=comment_dict["created_at"],
+            )
 
     return comment_dict
 
@@ -1358,6 +1368,8 @@ def prepare_query(task_id, is_client, is_manager):
         ).filter(
             func.coalesce(ProjectPersonLink.role, Person.role) != "client"
         )
+    if not is_manager:
+        query = query.filter(Comment.is_draft.isnot(True))
     return query
 
 
@@ -1575,16 +1587,21 @@ def get_comment_preview_file(task_id, comment_id, preview_file_id):
     return preview_file.serialize()
 
 
-def get_comments_for_project(project_id, page=0, limit=None, cursor_id=None):
+def get_comments_for_project(
+    project_id, page=0, limit=None, cursor_id=None, is_manager=False
+):
     """
     Return all comments of the given project, a page of them, or the comments
-    after a cursor (see query_utils.get_paginated_results).
+    after a cursor (see query_utils.get_paginated_results). The drafts show
+    to a manager only.
     """
     query = (
         Comment.query.join(Task, Task.id == Comment.object_id)
         .filter(Task.project_id == project_id)
         .order_by(Comment.updated_at.desc())
     )
+    if not is_manager:
+        query = query.filter(Comment.is_draft.isnot(True))
     result = query_utils.get_paginated_results(
         query, page, limit, cursor_id=cursor_id
     )
@@ -1632,6 +1649,8 @@ def add_preview_file_to_comment(comment_id, person_id, task_id, revision=None):
     preview-file:new and comment:update, and return the preview file as a dict.
     """
     comment = get_comment_raw(comment_id)
+    if comment.is_draft:
+        raise WrongParameterException("A draft comment cannot carry previews.")
     news = News.get_by(comment_id=comment_id)
     task = Task.get(comment.object_id)
     project_id = str(task.project_id)

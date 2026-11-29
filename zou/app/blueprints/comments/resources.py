@@ -113,6 +113,7 @@ class CommentTaskResource(MethodView):
             checklist,
             links,
             for_client,
+            is_draft,
         ) = self.get_arguments()
 
         try:
@@ -129,7 +130,8 @@ class CommentTaskResource(MethodView):
                 != str(task["task_status_id"]).lower()
             ):
                 raise
-        project_id = tasks_service.get_task(task_id)["project_id"]
+        task = tasks_service.get_task(task_id)
+        project_id = task["project_id"]
         permissions_service.resolve_project_role(project_id)
         permissions_service.check_task_status_access(
             task_status_id, project_id
@@ -140,6 +142,17 @@ class CommentTaskResource(MethodView):
             person_id = None
             created_at = None
             for_client = False
+            is_draft = False
+        if (
+            is_draft
+            and str(task_status_id).lower()
+            != str(task["task_status_id"]).lower()
+        ):
+            # A hidden comment must not move the task: the move would tell
+            # the team about it.
+            raise WrongParameterException(
+                "A draft comment cannot change the task status."
+            )
         comment = comments_service.create_comment(
             person_id,
             task_id,
@@ -150,6 +163,7 @@ class CommentTaskResource(MethodView):
             created_at,
             links,
             for_client=for_client,
+            is_draft=is_draft,
         )
         return comment, 201
 
@@ -163,6 +177,7 @@ class CommentTaskResource(MethodView):
             body.checklist,
             body.links,
             body.for_client,
+            body.is_draft,
         )
 
 
